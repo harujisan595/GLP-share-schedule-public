@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>シェアスケジュール (Demo)</title>
+    <!-- SheetJS (Excel解析用ライブラリ) -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="manifest" href="manifest.json">
+    <style>
+        /* 時間割のUI */
+        .timetable-mini {
+            display: flex;
+            gap: 10px;
+            overflow-x: auto;
+            padding: 10px 0;
+            scrollbar-width: none;
+        }
+
+        .timetable-mini::-webkit-scrollbar {
+            display: none;
+        }
+
+        .tt-bubble {
+            flex: 0 0 auto;
+            background: #fff;
+            border: 2px solid var(--primary-color);
+            padding: 10px 15px;
+            border-radius: 12px;
+            text-align: center;
+            font-weight: 800;
+            font-size: 0.9rem;
+            color: var(--primary-color);
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        }
+
+        .tt-bubble span {
+            display: block;
+            font-size: 0.65rem;
+            opacity: 0.7;
+            margin-bottom: 3px;
+        }
+
+        /* 通知ボタンのデザイン */
+        .notification-badge {
+            background: #fff;
+            border: 2px solid #ddd;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            transition: 0.3s;
+            font-weight: 800;
+        }
+
+        .notification-badge:hover {
+            background: #f9f9f9;
+        }
+
+        .notification-badge.active {
+            border-color: #52c41a;
+            color: #52c41a;
+            background: #f6ffed;
+        }
+
+        .notification-badge.active:hover {
+            background: #e8ffd6;
+        }
+    </style>
+</head>
+
+<body>
+    <header class="header-container">
+        <div class="header-left">
+            <a href="index.html" class="logo-link">
+                <h1>シェアスケジュール</h1>
+            </a>
+        </div>
+        <div class="header-right">
+            <span id="user-email" style="font-size:0.85rem; margin-right:10px; color:#333;"></span>
+            <div id="notify-setup" class="notification-badge">🔔 <span>通知をONにする</span></div>
+            <button id="logout-btn" class="secondary-btn">ログイン名変更</button>
+        </div>
+    </header>
+
+    <main class="app-container">
+        <!-- Dashboard Section -->
+        <section class="dashboard-grid">
+            <div class="dash-card dash-card-today">
+                <div class="dash-label">TODAY</div>
+                <div id="dash-date" class="dash-date-text"></div>
+                <div id="dash-day" class="dash-day-text"></div>
+            </div>
+            <div class="dash-card">
+                <div class="dash-label" id="tomorrow-stuff-label">🎒 明日の持ち物・提出物</div>
+                <div id="tomorrow-stuff-list">
+                    <p class="empty-msg">なし</p>
+                </div>
+            </div>
+            <div class="dash-card">
+                <div class="dash-label">時間割</div>
+                <div id="timetable-display" class="timetable-mini"></div>
+            </div>
+        </section>
+
+        <!-- 個人パズル用クイックインフォバナー -->
+        <div id="personal-guide" class="personal-guide-banner" style="display: none;">
+            <div class="guide-icon">💡</div>
+            <div class="guide-text">
+                <strong>パズル操作モード:</strong> AIが自動生成した紫色のパズルは、別の日に<strong>ドラッグ＆ドロップ</strong>することで自由にスライド（リスケジュール）できます。クリックで完了チェック！
+            </div>
+        </div>
+
+        <!-- Calendar Area -->
+        <section class="calendar-section">
+            <div class="calendar-header">
+                <h2 id="current-month"></h2>
+
+                <div class="view-toggle">
+                    <button id="view-cal-btn" class="active">📅 クラス</button>
+                    <button id="view-list-btn">📋 タイムライン</button>
+                    <button id="view-personal-btn">👤 個人</button>
+                </div>
+
+                <div class="calendar-controls">
+                    <button id="prev-month">&lt;</button>
+                    <button id="today-btn">今日</button>
+                    <button id="next-month">&gt;</button>
+                </div>
+
+                <div class="calendar-legend">
+                    <span><span style="background: #1890ff; width: 8px; height: 8px; display: inline-block; border-radius: 50%;"></span> 提出物</span>
+                    <span><span style="background: #ff4d4f; width: 8px; height: 8px; display: inline-block; border-radius: 50%;"></span> テスト</span>
+                    <span><span style="background: #52c41a; width: 8px; height: 8px; display: inline-block; border-radius: 50%;"></span> 持ち物</span>
+                    <span><span style="background: #722ed1; width: 8px; height: 8px; display: inline-block; border-radius: 50%;"></span> 行事</span>
+                    <span class="personal-legend-item" style="display:none;"><span style="background: #8b5cf6; width: 8px; height: 8px; display: inline-block; border-radius: 50%;"></span> AIパズル計画</span>
+                </div>
+                <div style="display: flex; gap: 8px;" id="class-action-btns">
+                    <button id="ai-import-btn" class="secondary-btn">✨ Excel登録</button>
+                    <button id="add-event-btn" class="primary-btn">+ 追加</button>
+                </div>
+                <div id="personal-action-btns" style="display:none; gap: 8px;">
+                    <button id="personal-ai-btn" class="secondary-btn"
+                        style="background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none;">✨
+                        AIでプラン生成</button>
+                    <button id="personal-add-btn" class="primary-btn">+ 手動追加</button>
+                </div>
+            </div>
+
+            <div id="calendar-grid" class="calendar-grid"></div>
+            <div id="timeline-list" class="timeline-list"></div>
+        </section>
+    </main>
+
+    <!-- Modal: View/Edit -->
+    <div id="view-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>予定の編集・詳細</h3>
+                <span class="close-icon ai-close-btn">&times;</span>
+            </div>
+            <div class="form-body">
+                <input type="hidden" id="edit-id">
+                <input type="hidden" id="edit-date">
+                <input type="hidden" id="edit-creator">
+                <div class="form-group"><label>タイトル</label><input type="text" id="edit-title" class="edit-input"></div>
+                <div class="form-row">
+                    <div class="form-group"><label>教科</label><input type="text" id="edit-subject" class="edit-input">
+                    </div>
+                    <div class="form-group"><label>分類</label>
+                        <select id="edit-category" class="edit-input">
+                            <option value="提出物">提出物</option>
+                            <option value="テスト">テスト</option>
+                            <option value="持ち物">持ち物</option>
+                            <option value="行事">行事</option>
+                            <option value="個人">個人学習</option>
+                            <option value="その他">その他</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group"><label>内容 / メモ</label><textarea id="edit-description"
+                        class="edit-textarea"></textarea></div>
+                <div id="view-info" style="font-size:0.8rem; color:var(--text-muted); margin-top:10px;"></div>
+            </div>
+            <div class="modal-footer">
+                <div style="display:flex; gap:8px;">
+                    <button type="button" id="delete-event-btn" class="secondary-btn"
+                        style="color:#ff4d4f; border-color:#ff4d4f;">削除</button>
+                </div>
+                <div style="display:flex; gap:10px;">
+                    <button type="button" class="secondary-btn close-view-btn">閉じる</button>
+                    <button type="button" id="update-event-btn" class="primary-btn">変更を保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Excel Import -->
+    <div id="ai-modal" class="modal">
+        <div class="modal-content" style="max-width: 600px;">
+            <div class="modal-header">
+                <h3>Excelから一括登録</h3><span class="close-icon ai-close-btn">&times;</span>
+            </div>
+            <div class="form-body">
+                <p style="font-size:0.85rem; color:#666; margin-bottom:12px;">予定表などのExcel (.xlsx, .xls) または CSVファイルをアップロードしてください。日付と内容を簡易解析してカレンダーへ一括登録します。</p>
+                <input type="file" id="excel-file-input" accept=".xlsx, .xls, .csv">
+                <div id="excel-parse-preview-container" style="display:none; margin-top:15px;" class="animate-fade-in">
+                    <div style="font-weight:700; margin-bottom:6px; font-size:0.9rem;">📋 解析された予定プレビュー</div>
+                    <div id="excel-parse-preview" style="max-height:160px; overflow-y:auto; border: 1px solid #edf2f7; border-radius: 8px; padding: 6px; background: #fafafa;"></div>
+                </div>
+                <textarea id="ai-input" rows="5" class="edit-textarea" style="margin-top:15px; display:none;"
+                    placeholder="解析結果ログ"></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="secondary-btn ai-close-btn">キャンセル</button>
+                <button type="button" id="ai-submit" class="primary-btn" style="display:none;">登録を実行</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Add Event (クラス) -->
+    <div id="event-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>新規予定の追加</h3><span class="close-icon" id="close-modal-top">&times;</span>
+            </div>
+            <form id="event-form" class="form-body">
+                <div class="form-group"><label>タイトル</label><input type="text" id="event-title" class="edit-input"
+                        required></div>
+                <div class="form-row">
+                    <div class="form-group"><label>教科</label><input type="text" id="event-subject" class="edit-input"
+                            value="国語"></div>
+                    <div class="form-group"><label>分類</label>
+                        <select id="event-category-select" class="edit-input">
+                            <option value="提出物">提出物</option>
+                            <option value="テスト">テスト</option>
+                            <option value="持ち物">持ち物</option>
+                            <option value="行事">行事</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group"><label>日付</label><input type="date" id="event-date" class="edit-input" required>
+                </div>
+                <div style="text-align:right; margin-top:10px;">
+                    <button type="button" class="secondary-btn" id="close-modal">キャンセル</button>
+                    <button type="submit" class="primary-btn">追加する</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: 個人AIプラン生成 -->
+    <div id="personal-plan-modal" class="modal">
+        <div class="modal-content" style="max-width: 580px;">
+            <div class="modal-header"
+                style="background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border-radius: 12px 12px 0 0;">
+                <h3 style="color:#fff;">✨ AIで個人学習プランを生成</h3>
+                <span class="close-icon personal-modal-close" style="color:#fff;">&times;</span>
+            </div>
+            
+            <!-- モード切り替え用タブ -->
+            <div class="modal-mode-tabs">
+                <button type="button" id="tab-form-btn" class="mode-tab-btn active">📋 一括フォーム入力</button>
+                <button type="button" id="tab-chat-btn" class="mode-tab-btn">💬 AI対話チャット</button>
+            </div>
+
+            <div class="form-body" style="padding-top: 15px;">
+                <!-- 1. 一括フォームビュー -->
+                <div id="personal-plan-form-view" class="mode-view">
+                    <p style="font-size:0.85rem; color:#666; margin-bottom:15px;">範囲、締切日、希望する進め方を一括入力して、自動配置します。</p>
+                    <div class="form-group">
+                        <label>📚 課題・やりたいこと（範囲）</label>
+                        <input type="text" id="personal-plan-task" class="edit-input" placeholder="例: 数学の教科書p.50-80を完成させる" required>
+                    </div>
+                    <div class="form-group">
+                        <label>🗓 締切日</label>
+                        <input type="date" id="personal-plan-due" class="edit-input" required>
+                    </div>
+                    <div class="form-group">
+                        <label>💡 学習スタイル・希望</label>
+                        <textarea id="personal-plan-style" class="edit-textarea" rows="3"
+                            placeholder="例: 月・水・金の夜にやりたい、1日30分以内で無理なく進めたい"></textarea>
+                    </div>
+                </div>
+
+                <!-- 2. AIチャットビュー -->
+                <div id="personal-plan-chat-view" class="mode-view" style="display: none;">
+                    <p style="font-size:0.85rem; color:#666; margin-bottom:12px;">AIがクラス予定を分析しながら対話で計画を立てます。</p>
+                    
+                    <div id="personal-chat-container">
+                        <!-- チャットログ -->
+                        <div id="personal-chat-messages">
+                            <!-- 最初のAIメッセージ -->
+                            <div class="chat-msg ai-msg">
+                                <div class="msg-avatar">AI</div>
+                                <div class="msg-bubble">
+                                    こんにちは！勉強したい「参考書」や「テスト範囲（例: p.100-150）」、そして「締切日」を教えてください！
+                                    <div style="margin-top: 10px;">
+                                        <button type="button" id="chat-demo-preset-btn" class="chat-preset-btn">🚀 デモデータを自動入力して対話を開始</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- チャット入力枠 -->
+                        <div class="chat-input-row">
+                            <input type="text" id="personal-chat-input" placeholder="例: 6月30日までに数I青チャートp100-142をやる" class="edit-input">
+                            <button type="button" id="personal-chat-send-btn" class="primary-btn" style="padding: 10px 15px;">送信</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 生成結果プレビューエリア -->
+                <div id="personal-plan-result-section" style="display:none; margin-top:15px;" class="animate-fade-in">
+                    <div style="font-weight:700; margin-bottom:8px; color: #667eea; font-size:0.9rem;">📋 AIおもいやり自動解析 (Demo)</div>
+                    <div id="personal-plan-advice"
+                        style="font-size:0.85rem; white-space:pre-wrap; background:#f8f9ff; border-radius:8px; padding:12px; max-height:120px; overflow-y:auto; margin-bottom:10px; border: 1px solid #e2e8f0; color: #4a5568;">
+                    </div>
+                    <div style="font-weight:700; margin-bottom:6px; font-size:0.9rem;">📅 カレンダーへの計画マッピング</div>
+                    <div id="personal-plan-preview" style="max-height:160px; overflow-y:auto; border: 1px solid #edf2f7; border-radius: 8px; padding: 6px; background: #fafafa;"></div>
+                </div>
+            </div>
+            
+            <div class="modal-footer">
+                <button type="button" class="secondary-btn personal-modal-close">キャンセル</button>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" id="personal-plan-generate-btn" class="primary-btn"
+                        style="background: linear-gradient(135deg, #667eea, #764ba2); border:none;">✨ プランを生成</button>
+                    <button type="button" id="personal-plan-save-btn" class="primary-btn" style="display:none; background: #10b981; border:none;">📅 カレンダーに追加</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: 個人予定 手動追加 -->
+    <div id="personal-event-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>👤 個人予定の追加</h3>
+                <span class="close-icon personal-event-modal-close">&times;</span>
+            </div>
+            <form id="personal-event-form" class="form-body">
+                <div class="form-group"><label>タイトル</label><input type="text" id="personal-event-title"
+                        class="edit-input" required></div>
+                <div class="form-row">
+                    <div class="form-group"><label>教科</label><input type="text" id="personal-event-subject"
+                            class="edit-input" placeholder="数学"></div>
+                    <div class="form-group"><label>分類</label>
+                        <select id="personal-event-category" class="edit-input">
+                            <option value="個人">個人学習</option>
+                            <option value="提出物">提出物</option>
+                            <option value="テスト">テスト対策</option>
+                            <option value="その他">その他</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group"><label>日付</label><input type="date" id="personal-event-date" class="edit-input"
+                        required></div>
+                <div class="form-group"><label>メモ</label><textarea id="personal-event-desc" class="edit-textarea"
+                        rows="2"></textarea></div>
+                <div style="text-align:right; margin-top:10px;">
+                    <button type="button" class="secondary-btn personal-event-modal-close">キャンセル</button>
+                    <button type="submit" class="primary-btn">追加する</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: デモログイン (ユーザー名変更) -->
+    <div id="login-modal" class="modal" style="display: none;">
+        <div class="modal-content" style="max-width: 400px;">
+            <div class="modal-header">
+                <h3>デモログイン / ユーザー名変更</h3>
+            </div>
+            <form id="login-form" class="form-body">
+                <div class="form-group">
+                    <label>ユーザー名を入力してください</label>
+                    <input type="text" id="login-username" class="edit-input" placeholder="例: デモユーザー" required>
+                </div>
+                <div style="text-align:right; margin-top:10px;">
+                    <button type="submit" class="primary-btn">開始する</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- トースト通知用要素 -->
+    <div id="toast-notification" class="toast-hidden"></div>
+
+    <script src="js/common.js"></script>
+    <script src="js/app.js"></script>
+</body>
+<footer class="footer">
+    <div class="footer-container">
+        <div class="footer-top">
+            <div class="footer-brand">
+                <h3>シェアスケジュール (Demo)</h3>
+                <p style="margin-top: 10px; font-weight: 700; color: var(--primary-color);">フロントエンド完結型デモアプリ</p>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <p>&copy; 2026 Share Schedule Demo - Static Web Application</p>
+        </div>
+    </div>
+</footer>
+
+</html>
